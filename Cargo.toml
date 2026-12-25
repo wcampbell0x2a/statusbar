@@ -19,3 +19,7 @@ sysinfo = { version = "0.37.0", default-features = false, features = ["system", 
 [profile.release]
 strip = true
 lto = true
+
+[dev-dependencies]
+proptest = "1.12.0"
+tempfile = "3.27.0"
