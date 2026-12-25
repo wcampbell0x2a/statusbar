@@ -63,9 +63,33 @@ fn is_stale(modified: SystemTime, now: SystemTime) -> bool {
         .is_ok_and(|age| age > STALE_AFTER)
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum ProcessState {
+    Running,
+    Exited,
+}
+
+fn process_state(pid: u32) -> ProcessState {
+    if Path::new("/proc").join(pid.to_string()).exists() {
+        ProcessState::Running
+    } else {
+        ProcessState::Exited
+    }
+}
+
 /// Returns the states of all sessions in `dir`, sorted by pid. A missing
 /// directory gives no sessions.
 pub fn read_sessions(dir: &Path, now: SystemTime) -> Vec<SessionState> {
+    read_sessions_with(dir, now, process_state)
+}
+
+/// A file of a process that exited is ignored at once. The age check stays,
+/// because the kernel can give the pid of an exited maki to a new process.
+fn read_sessions_with(
+    dir: &Path,
+    now: SystemTime,
+    process_state: impl Fn(u32) -> ProcessState,
+) -> Vec<SessionState> {
     let Ok(entries) = std::fs::read_dir(dir) else {
         return Vec::new();
     };
@@ -78,6 +102,7 @@ pub fn read_sessions(dir: &Path, now: SystemTime) -> Vec<SessionState> {
             let pid = path.file_stem()?.to_str()?.parse().ok()?;
             Some((pid, path))
         })
+        .filter(|(pid, _)| process_state(*pid) == ProcessState::Running)
         .filter(|(_, path)| {
             std::fs::metadata(path)
                 .and_then(|metadata| metadata.modified())
@@ -114,6 +139,10 @@ mod tests {
     use SessionState::{Idle, Waiting, Working};
     use proptest::prelude::*;
     use std::fs::{File, FileTimes};
+
+    fn always_running(_pid: u32) -> ProcessState {
+        ProcessState::Running
+    }
 
     fn write_status(dir: &Path, name: &str, content: &str, modified: SystemTime) {
         let path = dir.join(name);
@@ -175,7 +204,10 @@ mod tests {
         let now = SystemTime::now();
         write_status(dir.path(), "200.status", "0", now);
         write_status(dir.path(), "30.status", "11", now);
-        assert_eq!(read_sessions(dir.path(), now), [Working, Working, Idle]);
+        assert_eq!(
+            read_sessions_with(dir.path(), now, always_running),
+            [Working, Working, Idle]
+        );
     }
 
     #[test]
@@ -186,7 +218,37 @@ mod tests {
         write_status(dir.path(), "2.status", "1", now - Duration::from_secs(60));
         write_status(dir.path(), "3.tmp", "1", now);
         write_status(dir.path(), "name.status", "1", now);
-        assert_eq!(read_sessions(dir.path(), now), [Working]);
+        assert_eq!(
+            read_sessions_with(dir.path(), now, always_running),
+            [Working]
+        );
+    }
+
+    #[test]
+    fn read_skips_exited_processes() {
+        let dir = tempfile::tempdir().unwrap();
+        let now = SystemTime::now();
+        write_status(dir.path(), "10.status", "1", now);
+        write_status(dir.path(), "11.status", "0", now);
+        let only_10_runs = |pid| {
+            if pid == 10 {
+                ProcessState::Running
+            } else {
+                ProcessState::Exited
+            }
+        };
+        assert_eq!(read_sessions_with(dir.path(), now, only_10_runs), [Working]);
+    }
+
+    #[test]
+    fn process_state_of_this_process() {
+        assert_eq!(process_state(std::process::id()), ProcessState::Running);
+    }
+
+    #[test]
+    fn process_state_of_impossible_pid() {
+        // Linux limits pids to 2^22, so this pid cannot exist.
+        assert_eq!(process_state(u32::MAX), ProcessState::Exited);
     }
 
     proptest! {

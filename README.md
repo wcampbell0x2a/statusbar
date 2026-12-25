@@ -42,5 +42,6 @@ session: `█` when the session works, and `░` when it is idle or waits for in
 The section is shown only when a session is live. It needs the
 [maki-session-status](https://github.com/zipadoodlez/maki-session-status)
 plugin, which writes the session states to `<pid>.status` files in
-`--maki-status-dir`. A file that did not change for more than 10 s is ignored,
-because the plugin writes each file every 3 s.
+`--maki-status-dir`. The file of a process that exited is ignored. A file that
+did not change for more than 10 s is also ignored, because the plugin writes
+each file every 3 s.
