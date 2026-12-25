@@ -181,7 +181,9 @@ fn main() {
     let (ac_online_tx, ac_online_rx) = channel();
     let (mem_tx, mem_rx) = channel();
     let (cpu_tx, cpu_rx) = channel();
-    let m_sys = Arc::new(Mutex::new(System::new()));
+    let m_sys = Arc::new(Mutex::new(
+        System::new().expect("cannot read the system information"),
+    ));
 
     let maki_status_dir = args
         .maki_status_dir
@@ -212,12 +214,10 @@ fn main() {
             username.clone()
         } else if let Some(process) = sys.process(pid) {
             if let Some(user_id) = process.user_id() {
-                let users = Users::new_with_refreshed_list();
-                if let Some(user) = users.iter().find(|u| u.id() == user_id) {
-                    user.name().to_string()
-                } else {
-                    String::new()
-                }
+                Users::new_with_refreshed_list()
+                    .ok()
+                    .and_then(|users| users.get_user_by_id(user_id).map(|u| u.name().to_string()))
+                    .unwrap_or_default()
             } else {
                 String::new()
             }
@@ -227,8 +227,8 @@ fn main() {
 
         let hostname = loop {
             match System::host_name() {
-                Some(name) => break name,
-                None => {
+                Ok(name) => break name,
+                Err(_) => {
                     std::thread::sleep(Duration::from_millis(100));
                     continue;
                 }
@@ -300,7 +300,7 @@ fn main() {
                 let mut sys = m_sys.lock().unwrap_or_else(|e| e.into_inner());
                 sys.refresh_cpu_usage();
                 let new_avg_cpu_usage: f32 =
-                    ((sys.cpus().iter().map(|cpu| cpu.cpu_usage()).sum::<f32>())
+                    ((sys.cpus().iter().map(|cpu| cpu.usage()).sum::<f32>())
                         / sys.cpus().len() as f32)
                         .ceil();
                 while cpu_tx.send(new_avg_cpu_usage).is_err() {
