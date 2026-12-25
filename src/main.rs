@@ -1,16 +1,18 @@
 use std::fmt::Write;
 use std::net::IpAddr;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::mpsc::channel;
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, SystemTime};
 
 use chrono::{DateTime, Local};
 use clap::Parser;
 use local_ip_address::list_afinet_netifas;
 use nl80211::Socket;
 use sysinfo::{ProcessesToUpdate, System, Users, get_current_pid};
+
+mod maki;
 
 const BAT0_PATH: &str = "/sys/class/power_supply/BAT0/capacity";
 const BAT1_PATH: &str = "/sys/class/power_supply/BAT1/capacity";
@@ -155,6 +157,10 @@ struct Cli {
     /// override return from first user in sys.users()
     #[arg(long)]
     username: Option<String>,
+
+    /// directory of the maki session states [default: $XDG_STATE_HOME/maki/statusbar]
+    #[arg(long)]
+    maki_status_dir: Option<PathBuf>,
 }
 
 fn main() {
@@ -176,6 +182,11 @@ fn main() {
     let (mem_tx, mem_rx) = channel();
     let (cpu_tx, cpu_rx) = channel();
     let m_sys = Arc::new(Mutex::new(System::new()));
+
+    let maki_status_dir = args
+        .maki_status_dir
+        .clone()
+        .or_else(maki::default_status_dir);
 
     // First call to sys functions, grabbing host_name and user name, and also ip addresses
     let (sys_host_name, sys_user_name) = {
@@ -368,10 +379,15 @@ fn main() {
                     last_addrs = ip_addrs;
                 }
 
+                let maki_s = maki_status_dir
+                    .as_deref()
+                    .map(|dir| maki::format_sessions(&maki::read_sessions(dir, SystemTime::now())))
+                    .unwrap_or_default();
+
                 let ac_indicator = if last_ac_online { " [AC]" } else { "" };
                 if write!(
                     status,
-                    "[{sys_host_name}][{sys_user_name}] => cpu {last_cpu_usage:02}%, mem {last_mem_usage:02}%, net {last_addrs},{battery_s} pwr {last_wattage:.1}W{ac_indicator}, {}",
+                    "{maki_s}[{sys_host_name}][{sys_user_name}] => cpu {last_cpu_usage:02}%, mem {last_mem_usage:02}%, net {last_addrs},{battery_s} pwr {last_wattage:.1}W{ac_indicator}, {}",
                     local.format("%F %T")
                 )
                 .is_err()

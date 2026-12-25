@@ -8,7 +8,7 @@ statusbar
 
 A DWM statusbar that shows the following information:
 ```
-[hostname][user] => cpu %, mem %, net [ip0, ip1[ssid]], bat [bat0, bat1], pwr 0.0W [AC], date time
+[maki █ ░][hostname][user] => cpu %, mem %, net [ip0, ip1[ssid]], bat [bat0, bat1], pwr 0.0W [AC], date time
 ```
 
 ## install
@@ -19,13 +19,28 @@ A DWM statusbar that shows the following information:
 Usage: statusbar [OPTIONS]
 
 Options:
-      --interface <INTERFACE>  network interface for display of ip addresses
-      --username <USERNAME>    override return from first user in sys.users()
-  -h, --help                   Print help
-  -V, --version                Print version
+      --interface <INTERFACE>
+          network interface for display of ip addresses
+      --username <USERNAME>
+          override return from first user in sys.users()
+      --maki-status-dir <MAKI_STATUS_DIR>
+          directory of the maki session states [default: $XDG_STATE_HOME/maki/statusbar]
+  -h, --help
+          Print help
+  -V, --version
+          Print version
 ```
 
 For example:
 ```
 ./statusbar --interface wlan0 --interface enp0s31f6
 ```
+
+## maki
+The `[maki]` section shows one glyph for each live [maki](https://maki.sh)
+session: `█` when the session works, and `░` when it is idle or waits for input.
+The section is shown only when a session is live. It needs the
+[maki-session-status](https://github.com/zipadoodlez/maki-session-status)
+plugin, which writes the session states to `<pid>.status` files in
+`--maki-status-dir`. A file that did not change for more than 10 s is ignored,
+because the plugin writes each file every 3 s.
